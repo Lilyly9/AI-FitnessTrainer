@@ -28,7 +28,7 @@ class Gesture1DCNN(nn.Module):
         self.global_max_pool = nn.AdaptiveMaxPool1d(1)
         self.fc = nn.Linear(128 * 2, num_classes)
 
-    def forward(self, x):
+    def get_features(self, x):
         x = self.pool1(F.relu(self.in1(self.conv1(x))))
         x = self.dropout1(x)
         x = self.pool2(F.relu(self.in2(self.conv2(x))))
@@ -38,8 +38,14 @@ class Gesture1DCNN(nn.Module):
         x_avg = self.global_avg_pool(x).squeeze(-1)
         x_max = self.global_max_pool(x).squeeze(-1)
         x = torch.cat([x_avg, x_max], dim=1)
-        x = self.fc(x)
         return x
+
+    def forward(self, x, return_features=False):
+        features = self.get_features(x)
+        logits = self.fc(features)
+        if return_features:
+            return logits, features, None
+        return logits
 
 
 # ============================================================

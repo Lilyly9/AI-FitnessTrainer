@@ -14,7 +14,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import numpy as np
 
 
 # ============================================================
@@ -33,7 +32,7 @@ class FocalLoss(nn.Module):
 
     def __init__(self, weight=None, gamma=2.0, label_smoothing=0.0):
         super().__init__()
-        self.weight = weight
+        self.register_buffer('weight', weight)
         self.gamma = gamma
         self.label_smoothing = label_smoothing
 
@@ -69,7 +68,7 @@ class LabelSmoothingCrossEntropy(nn.Module):
     def __init__(self, smoothing=0.1, weight=None):
         super().__init__()
         self.smoothing = smoothing
-        self.weight = weight
+        self.register_buffer('weight', weight)
 
     def forward(self, pred, target):
         n_classes = pred.size(1)
@@ -106,6 +105,8 @@ class SupervisedContrastiveLoss(nn.Module):
 
     def __init__(self, temperature=0.1, base_temperature=0.07):
         super().__init__()
+        if temperature <= 0 or base_temperature <= 0:
+            raise ValueError('Temperatures must be positive')
         self.temperature = temperature
         self.base_temperature = base_temperature
 
@@ -115,7 +116,7 @@ class SupervisedContrastiveLoss(nn.Module):
         batch_size = features.shape[0]
 
         if batch_size < 2:
-            return torch.tensor(0.0, device=device, requires_grad=True)
+            return features.sum() * 0.0
 
         # L2 归一化
         features = F.normalize(features, dim=1)
@@ -134,13 +135,17 @@ class SupervisedContrastiveLoss(nn.Module):
         mask = mask * logits_mask  # 排除自身
 
         # 计算 log-softmax
-        exp_logits = torch.exp(anchor_dot_contrast) * logits_mask
-        log_prob = anchor_dot_contrast - torch.log(exp_logits.sum(1, keepdim=True) + 1e-10)
+        # logsumexp 避免低温度下 exp 溢出；仅分母排除自身。
+        denominator_logits = anchor_dot_contrast.masked_fill(~logits_mask.bool(), -torch.inf)
+        log_prob = anchor_dot_contrast - torch.logsumexp(denominator_logits, dim=1, keepdim=True)
 
         # 正样本的平均 log 概率
         mean_log_prob_pos = (mask * log_prob).sum(1) / (mask.sum(1) + 1e-10)
 
-        loss = -(self.temperature / self.base_temperature) * mean_log_prob_pos
+        valid = mask.sum(1) > 0
+        if not valid.any():
+            return features.sum() * 0.0
+        loss = -(self.temperature / self.base_temperature) * mean_log_prob_pos[valid]
         return loss.mean()
 
 
@@ -160,6 +165,8 @@ class TripletLoss(nn.Module):
 
     def __init__(self, margin=0.3, mining='semi-hard'):
         super().__init__()
+        if mining not in {'hard', 'semi-hard', 'all'} or margin < 0:
+            raise ValueError('Invalid triplet mining strategy or margin')
         self.margin = margin
         self.mining = mining  # 'hard' | 'semi-hard' | 'all'
 
@@ -194,15 +201,16 @@ class TripletLoss(nn.Module):
             pos_dist = (dist_mat * pos_mask).max(dim=1)[0]
 
             neg_dist_semi = dist_mat.clone()
-            # 不符合 semi-hard 条件的设为 -inf
-            valid = (neg_dist_semi > pos_dist.unsqueeze(1)) & neg_mask.bool()
-            neg_dist_semi[~valid] = -float('inf')
+            valid = ((neg_dist_semi > pos_dist.unsqueeze(1))
+                     & (neg_dist_semi < pos_dist.unsqueeze(1) + self.margin)
+                     & neg_mask.bool())
+            neg_dist_semi[~valid] = float('inf')
 
             # 取最近的 semi-hard negative
-            neg_dist_hard = (neg_dist_semi + 1e-6).max(dim=1)[0]
+            neg_dist_hard = neg_dist_semi.min(dim=1)[0]
 
             # 没有 semi-hard negative 的样本用 hardest negative
-            no_valid = (neg_dist_hard <= 0)
+            no_valid = ~valid.any(dim=1)
             if no_valid.any():
                 neg_dist_hard[no_valid] = (
                     (dist_mat[no_valid] + 1e6 * (1 - neg_mask[no_valid])).min(dim=1)[0]
@@ -214,7 +222,10 @@ class TripletLoss(nn.Module):
             pos_dist = (dist_mat * pos_mask).sum(dim=1) / (pos_mask.sum(dim=1) + 1e-10)
             neg_dist = (dist_mat * neg_mask).sum(dim=1) / (neg_mask.sum(dim=1) + 1e-10)
 
-        loss = F.relu(pos_dist - neg_dist + self.margin)
+        valid_anchors = (pos_mask.sum(1) > 0) & (neg_mask.sum(1) > 0)
+        if not valid_anchors.any():
+            return features.sum() * 0.0
+        loss = F.relu(pos_dist[valid_anchors] - neg_dist[valid_anchors] + self.margin)
         return loss.mean()
 
 

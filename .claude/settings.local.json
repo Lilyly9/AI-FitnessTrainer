@@ -1,7 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(python src/contrastive.py --help)"
-    ]
-  }
-}

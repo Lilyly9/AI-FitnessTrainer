@@ -61,7 +61,7 @@ class RepCounter:
     def apply_filter(self, signal):
         """Zero-phase low-pass filter. Falls back to raw if signal too short."""
         b, a = self._design_butterworth()
-        pad_len = 3 * self.filter_order
+        pad_len = 3 * max(len(a), len(b))
         if len(signal) <= pad_len:
             return signal.copy()
         return filtfilt(b, a, signal)
@@ -73,18 +73,21 @@ class RepCounter:
         If use_composite: weighted combination of acc_mag + gyro_mag.
         Otherwise: the single channel with highest variance (z-scored).
         """
-        if use_composite or sensor_data.shape[1] < 6:
+        if sensor_data.shape[1] == 1:
+            raw = sensor_data[:, 0]
+            return (raw - raw.mean()) / (raw.std() + 1e-8)
+        if sensor_data.shape[1] not in (3, 6):
+            raise ValueError('Expected 1, 3 or 6 sensor channels')
+        if use_composite:
             acc_mag = np.sqrt(
                 sensor_data[:, 0] ** 2 +
                 sensor_data[:, 1] ** 2 +
                 sensor_data[:, 2] ** 2
             )
-            gyro_mag = np.sqrt(
-                sensor_data[:, 3] ** 2 +
-                sensor_data[:, 4] ** 2 +
-                sensor_data[:, 5] ** 2
-            )
             acc_norm = (acc_mag - np.mean(acc_mag)) / (np.std(acc_mag) + 1e-8)
+            if sensor_data.shape[1] == 3:
+                return acc_norm
+            gyro_mag = np.linalg.norm(sensor_data[:, 3:6], axis=1)
             gyro_norm = (gyro_mag - np.mean(gyro_mag)) / (np.std(gyro_mag) + 1e-8)
             return acc_norm + 0.5 * gyro_norm
         else:
@@ -142,6 +145,12 @@ class RepCounter:
         Returns:
             (rep_count, peak_indices, filtered_signal, raw_signal)
         """
+        sensor_data = np.asarray(sensor_data, dtype=np.float64)
+        if sensor_data.ndim not in (1, 2) or not np.isfinite(sensor_data).all():
+            raise ValueError('Expected finite sensor data with shape (T,) or (T, C)')
+        if not len(sensor_data):
+            empty = np.empty(0)
+            return 0, np.empty(0, dtype=int), empty, empty.copy()
         # Ensure 2D
         if sensor_data.ndim == 1:
             sensor_data = sensor_data.reshape(-1, 1)

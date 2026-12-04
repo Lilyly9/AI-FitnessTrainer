@@ -40,11 +40,9 @@
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-from torch.utils.data import DataLoader, WeightedRandomSampler, TensorDataset
-from torch.optim.lr_scheduler import CosineAnnealingLR
+from torch.utils.data import DataLoader, WeightedRandomSampler
 import numpy as np
-import os, sys, json, time, argparse, copy, math
+import os, sys, json, time, argparse, math
 from collections import Counter, defaultdict
 from sklearn.metrics import (
     classification_report, confusion_matrix, f1_score,
@@ -59,12 +57,8 @@ from model_v3 import create_model_v3
 from model_v2 import create_model_v2
 from losses import create_loss, CombinedLoss
 from dataset import GestureDataset
+from data_utils import DATA_DIR, MODEL_DIR, RESULT_DIR, load_array
 
-DATA_DIR = 'data/processed/'
-MODEL_DIR = 'models/'
-RESULT_DIR = 'results/'
-os.makedirs(MODEL_DIR, exist_ok=True)
-os.makedirs(RESULT_DIR, exist_ok=True)
 
 
 # ============================================================
@@ -89,30 +83,30 @@ class EMA:
         self._register()
 
     def _register(self):
-        for name, param in self.model.named_parameters():
-            if param.requires_grad:
-                self.shadow[name] = param.data.clone()
+        self.shadow = {name: value.detach().clone()
+                       for name, value in self.model.state_dict().items()}
 
+    @torch.no_grad()
     def update(self):
-        for name, param in self.model.named_parameters():
-            if param.requires_grad:
-                self.shadow[name].data = (
-                    self.decay * self.shadow[name].data +
-                    (1.0 - self.decay) * param.data
-                )
+        for name, value in self.model.state_dict().items():
+            if value.is_floating_point():
+                self.shadow[name].lerp_(value, 1.0 - self.decay)
+            else:
+                self.shadow[name].copy_(value)
 
     def apply_shadow(self):
         """用 EMA 参数替换模型参数（推理用）。"""
-        for name, param in self.model.named_parameters():
-            if param.requires_grad:
-                self.backup[name] = param.data.clone()
-                param.data = self.shadow[name].data
+        if self.backup:
+            raise RuntimeError('EMA shadow is already applied')
+        self.backup = {name: value.detach().clone()
+                       for name, value in self.model.state_dict().items()}
+        self.model.load_state_dict(self.shadow)
 
     def restore(self):
         """恢复原始参数（继续训练用）。"""
-        for name, param in self.model.named_parameters():
-            if param.requires_grad:
-                param.data = self.backup[name].clone()
+        if self.backup:
+            self.model.load_state_dict(self.backup)
+            self.backup.clear()
 
 
 # ============================================================
@@ -135,7 +129,7 @@ class DomainClassifier(nn.Module):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(feature_dim, hidden_dim),
-            nn.BatchNorm1d(hidden_dim), nn.ReLU(), nn.Dropout(dropout),
+            nn.LayerNorm(hidden_dim), nn.ReLU(), nn.Dropout(dropout),
             nn.Linear(hidden_dim, num_domains),
         )
 
@@ -151,22 +145,23 @@ def load_data_and_meta():
     with open(os.path.join(DATA_DIR, 'dataset_meta.json'), 'r', encoding='utf-8') as f:
         meta = json.load(f)
 
-    x_train = np.load(os.path.join(DATA_DIR, 'x_train.npy')).astype(np.float32)
-    y_train = np.load(os.path.join(DATA_DIR, 'y_train.npy')).astype(np.int64).flatten()
-    x_test = np.load(os.path.join(DATA_DIR, 'x_test.npy')).astype(np.float32)
-    y_test = np.load(os.path.join(DATA_DIR, 'y_test.npy')).astype(np.int64).flatten()
+    x_train = load_array(os.path.join(DATA_DIR, 'x_train.npy'), np.float32, mmap_mode='c')
+    y_train = load_array(os.path.join(DATA_DIR, 'y_train.npy'), np.int64).reshape(-1)
+    x_test = load_array(os.path.join(DATA_DIR, 'x_test.npy'), np.float32, mmap_mode='c')
+    y_test = load_array(os.path.join(DATA_DIR, 'y_test.npy'), np.int64).reshape(-1)
 
     # Domain labels
     d_train_path = os.path.join(DATA_DIR, 'domain_train.npy')
     d_test_path = os.path.join(DATA_DIR, 'domain_test.npy')
-    d_train = np.load(d_train_path).astype(np.int64).flatten() if os.path.exists(d_train_path) else None
-    d_test = np.load(d_test_path).astype(np.int64).flatten() if os.path.exists(d_test_path) else None
+    d_train = load_array(d_train_path, np.int64).reshape(-1) if os.path.exists(d_train_path) else None
+    d_test = load_array(d_test_path, np.int64).reshape(-1) if os.path.exists(d_test_path) else None
 
     return x_train, y_train, x_test, y_test, d_train, d_test, meta
 
 
 def create_dataloaders(x_train, y_train, x_test, y_test,
-                       batch_size=64, seed=42):
+                       batch_size=64, seed=42, domains=None,
+                       num_classes=None, num_workers=0, pin_memory=False):
     """创建训练/验证/测试数据加载器（含加权采样）。"""
     from sklearn.model_selection import train_test_split
 
@@ -175,13 +170,15 @@ def create_dataloaders(x_train, y_train, x_test, y_test,
         np.arange(len(y_train)), test_size=0.2,
         random_state=seed, stratify=y_train)
 
-    tr_ds = GestureDataset.from_arrays(x_train[tr_idx], y_train[tr_idx], train=True)
+    tr_ds = GestureDataset.from_arrays(
+        x_train[tr_idx], y_train[tr_idx], train=True,
+        domains=np.asarray(domains)[tr_idx] if domains is not None else None)
     va_ds = GestureDataset.from_arrays(x_train[va_idx], y_train[va_idx], train=False)
     te_ds = GestureDataset.from_arrays(x_test, y_test, train=False)
 
     # 加权采样（类别平衡）
     cnt = Counter(y_train[tr_idx])
-    n_cls = len(np.unique(y_train))
+    n_cls = num_classes if num_classes is not None else int(np.max(y_train)) + 1
     cls_w = np.ones(n_cls, dtype=np.float32)
     for c in range(n_cls):
         cls_w[c] = len(tr_idx) / (n_cls * max(cnt.get(c, 1), 1))
@@ -191,9 +188,14 @@ def create_dataloaders(x_train, y_train, x_test, y_test,
     sampler = WeightedRandomSampler(
         torch.tensor(sw, dtype=torch.float64), len(tr_idx), replacement=True)
 
-    tr_ldr = DataLoader(tr_ds, batch_size=batch_size, sampler=sampler)
-    va_ldr = DataLoader(va_ds, batch_size=batch_size, shuffle=False)
-    te_ldr = DataLoader(te_ds, batch_size=batch_size, shuffle=False)
+    options = dict(batch_size=batch_size, num_workers=num_workers,
+                   pin_memory=pin_memory, persistent_workers=num_workers > 0)
+    # BatchNorm 分类头无法训练仅含一个样本的尾批次。
+    tr_ldr = DataLoader(tr_ds, sampler=sampler,
+                        drop_last=batch_size > 1 and len(tr_ds) % batch_size == 1,
+                        **options)
+    va_ldr = DataLoader(va_ds, shuffle=False, **options)
+    te_ldr = DataLoader(te_ds, shuffle=False, **options)
 
     return tr_ldr, va_ldr, te_ldr, cls_w
 
@@ -215,47 +217,40 @@ def train_epoch(model, loader, criterion, optimizer, device,
     n_total = 0
 
     for batch in loader:
-        if len(batch) == 2:
-            x, y = batch
-            x, y = x.to(device), y.to(device)
-        else:
-            continue
+        x, y = batch[:2]
+        x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
 
-        optimizer.zero_grad()
+        optimizer.zero_grad(set_to_none=True)
 
         # Forward
+        features = None
+        if use_combined_loss or domain_classifier is not None:
+            logits, features, _ = model(x, return_features=True)
+        else:
+            logits = model(x)
         if use_combined_loss:
             # 需要 features 用于对比/三元组损失
-            logits, features, _ = model(x, return_features=True)
             loss, loss_details = criterion(logits, features, y)
             for k, v in loss_details.items():
                 metrics[f'loss_{k}'] += v * x.size(0)
         else:
-            logits = model(x)
             loss = criterion(logits, y)
 
         # Domain adversarial
         if domain_classifier is not None:
-            # 需要提取特征
-            if not use_combined_loss:
-                features = model.get_features(x)
-
             # GRL alpha 渐进调度
             p = epoch / max(total_epochs, 1)
             alpha = 2.0 / (1.0 + np.exp(-10.0 * p)) - 1.0
 
-            domain_pred = domain_classifier(features, alpha=alpha)
-            # Domain label: 需要从 loader 中获取
-            # 这里简化处理，仅当 d 标签可用时使用
-            # (完整 domain adv 训练需要单独的 domain loader)
-            if hasattr(loader, 'dataset') and hasattr(loader.dataset, 'd'):
-                d = loader.dataset.d[y.cpu().numpy()]  # 不完美，但在 demo 中可用
-            else:
-                d = torch.zeros_like(y)  # fallback
-            d = d.to(device)
-            domain_loss = domain_criterion(domain_pred, d)
-            loss = loss + domain_lambda * domain_loss
-            metrics['loss_domain'] += domain_loss.item() * x.size(0)
+            if len(batch) != 3:
+                raise ValueError('Domain adversarial training requires per-sample domain labels')
+            d = batch[2].to(device, non_blocking=True)
+            valid = d >= 0  # unknown 域不参与域分类损失
+            if valid.any():
+                domain_pred = domain_classifier(features[valid], alpha=alpha)
+                domain_loss = domain_criterion(domain_pred, d[valid])
+                loss = loss + domain_lambda * domain_loss
+                metrics['loss_domain'] += domain_loss.item() * int(valid.sum())
 
         loss.backward()
         if grad_clip > 0:
@@ -279,52 +274,46 @@ def train_epoch(model, loader, criterion, optimizer, device,
 
 @torch.no_grad()
 def validate(model, loader, criterion, device, use_combined_loss=False,
-             ema=None):
-    """验证 — 返回 loss, acc, macro_f1, preds, labels, features(可选)。"""
+             ema=None, collect_features=True):
+    """Evaluate with a single forward pass and optional feature collection."""
     if ema:
         ema.apply_shadow()
-
-    model.eval()
-    total_loss = 0.0
-    all_preds, all_labels = [], []
-    all_features = []
-    n_total = 0
-
-    for batch in loader:
-        if len(batch) == 2:
-            x, y = batch
-            x, y = x.to(device), y.to(device)
-        else:
-            continue
-
-        if use_combined_loss:
-            logits, features, _ = model(x, return_features=True)
-            loss, _ = criterion(logits, features, y)
-        else:
-            logits = model(x)
-            loss = criterion(logits, y)
-            # 额外提取特征用于可视化
-            features = model.get_features(x)
-
-        total_loss += loss.item() * x.size(0)
-        n_total += x.size(0)
-        all_preds.extend(logits.argmax(1).cpu().tolist())
-        all_labels.extend(y.cpu().tolist())
-        all_features.append(features.cpu().numpy())
-
-    if ema:
-        ema.restore()
-
-    p, l = np.array(all_preds), np.array(all_labels)
-    macro_f1 = f1_score(l, p, average='macro', zero_division=0)
-    acc = np.mean(p == l)
-    features_np = np.concatenate(all_features, axis=0) if all_features else None
-
-    return {
-        'loss': total_loss / max(n_total, 1),
-        'acc': acc, 'macro_f1': macro_f1,
-        'preds': p, 'labels': l, 'features': features_np,
-    }
+    try:
+        model.eval()
+        total_loss, n_total = 0.0, 0
+        all_preds, all_labels, all_features = [], [], []
+        for batch in loader:
+            x, y = batch[:2]
+            x = x.to(device, non_blocking=True)
+            y = y.to(device, non_blocking=True)
+            features = None
+            if use_combined_loss or collect_features:
+                logits, features, _ = model(x, return_features=True)
+            else:
+                logits = model(x)
+            if use_combined_loss:
+                loss, _ = criterion(logits, features, y)
+            else:
+                loss = criterion(logits, y)
+            total_loss += loss.item() * x.size(0)
+            n_total += x.size(0)
+            all_preds.extend(logits.argmax(1).cpu().tolist())
+            all_labels.extend(y.cpu().tolist())
+            if collect_features:
+                all_features.append(features.cpu().numpy())
+        if n_total == 0:
+            raise ValueError('Validation loader must contain at least one sample')
+        preds, labels = np.array(all_preds), np.array(all_labels)
+        return {
+            'loss': total_loss / n_total,
+            'acc': float(np.mean(preds == labels)),
+            'macro_f1': f1_score(labels, preds, average='macro', zero_division=0),
+            'preds': preds, 'labels': labels,
+            'features': np.concatenate(all_features) if all_features else None,
+        }
+    finally:
+        if ema:
+            ema.restore()
 
 
 # ============================================================
@@ -332,6 +321,10 @@ def validate(model, loader, criterion, device, use_combined_loss=False,
 # ============================================================
 def train(args):
     """主训练流程。"""
+    if args.epochs < 1 or args.batch_size < 1 or args.num_workers < 0:
+        raise ValueError('epochs and batch_size must be positive; num_workers must be >= 0')
+    os.makedirs(MODEL_DIR, exist_ok=True)
+    os.makedirs(RESULT_DIR, exist_ok=True)
     # ---- 固定种子 ----
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -348,7 +341,9 @@ def train(args):
 
     tr_ldr, va_ldr, te_ldr, cls_w = create_dataloaders(
         x_train, y_train, x_test, y_test,
-        batch_size=args.batch_size, seed=args.seed)
+        batch_size=args.batch_size, seed=args.seed,
+        domains=d_train if args.domain_adv else None, num_classes=n_cls,
+        num_workers=args.num_workers, pin_memory=device.type == 'cuda')
 
     # ---- 模型 ----
     use_v3 = args.model in ['TCN', 'AttnConvLSTM', 'CNNTransformerV2', 'MultiStreamCNN']
@@ -366,22 +361,19 @@ def train(args):
     domain_clf = None
     domain_criterion = None
     if args.domain_adv:
+        if d_train is None or len(np.unique(d_train[d_train >= 0])) < 2:
+            raise ValueError('--domain_adv requires at least two known domains in domain_train.npy')
         # 获取特征维度
         dummy = torch.randn(1, 6, 200).to(device)
+        model.eval()
         with torch.no_grad():
             feat_dim = model.get_features(dummy).shape[1]
         domain_clf = DomainClassifier(
-            feat_dim, hidden_dim=128, num_domains=2, dropout=args.dropout
+            feat_dim, hidden_dim=128, num_domains=int(d_train.max()) + 1, dropout=args.dropout
         ).to(device)
         domain_criterion = nn.CrossEntropyLoss()
-        # 域标签: 清理 -1 (unknown)
-        if d_train is not None:
-            d_train_clean = d_train.copy()
-            d_train_clean[d_train_clean < 0] = 0  # unknown → forearm
-        else:
-            d_train_clean = np.zeros(len(y_train), dtype=np.int64)
         print(f"Domain adversarial: ON (feat_dim={feat_dim})")
-        print(f"  Domain distribution: {dict(Counter(d_train_clean))}")
+        print(f"  Domain distribution: {dict(Counter(d_train))}")
 
     # ---- 损失函数 ----
     use_combined = (args.loss == 'combined')
@@ -395,7 +387,7 @@ def train(args):
             triplet_weight=args.triplet_weight,
             focal_gamma=args.gamma,
             label_smoothing=args.label_smoothing,
-        )
+        ).to(device)
     else:
         criterion = create_loss(
             args.loss, num_classes=n_cls,
@@ -450,11 +442,12 @@ def train(args):
             return args.supcon_weight
 
     # ---- 训练循环 ----
-    best_mf1, best_ep, wait = 0.0, 0, 0
+    best_mf1, best_ep, wait = -1.0, 0, 0
     history = {'train_loss': [], 'val_acc': [], 'val_f1': [],
                'train_acc': [], 'lr': []}
 
-    save_path = args.save_path or f'models/best_{args.model}_v3.pth'
+    save_path = args.save_path or os.path.join(MODEL_DIR, f'best_{args.model}_v3.pth')
+    os.makedirs(os.path.dirname(os.path.abspath(save_path)), exist_ok=True)
     t_total = time.time()
 
     for ep in range(args.epochs):
@@ -465,7 +458,9 @@ def train(args):
         # 更新对比损失权重
         if use_combined and hasattr(criterion, 'supcon_weight'):
             criterion.supcon_weight = get_supcon_schedule(ep, args.epochs)
-            criterion.triplet_weight = criterion.supcon_weight * 0.5
+            criterion.triplet_weight = (
+                args.triplet_weight * criterion.supcon_weight / args.supcon_weight
+                if args.supcon_weight > 0 else args.triplet_weight)
 
         # Train
         tr_metrics = train_epoch(
@@ -482,7 +477,7 @@ def train(args):
         # Validate
         va_result = validate(
             model, va_ldr, criterion, device,
-            use_combined_loss=use_combined, ema=ema,
+            use_combined_loss=use_combined, ema=ema, collect_features=False,
         )
 
         history['train_loss'].append(tr_metrics['loss'])
@@ -500,6 +495,7 @@ def train(args):
                 'model_state_dict': (ema.shadow if ema else model.state_dict()),
                 'best_macro_f1': float(best_mf1), 'epoch': int(ep),
                 'model_name': args.model, 'num_classes': int(n_cls),
+                'model_config': {'dropout': args.dropout},
                 'class_names': list(cls_names), 'history': history_clean,
             }
             torch.save(ckpt, save_path)
@@ -524,7 +520,7 @@ def train(args):
     print(f"\nTraining done: {total_time/60:.1f} min")
 
     # ---- 加载最佳模型并测试 ----
-    ckpt = torch.load(save_path, map_location=device, weights_only=False)
+    ckpt = torch.load(save_path, map_location=device, weights_only=True)
     if isinstance(ckpt['model_state_dict'], dict):
         model.load_state_dict(ckpt['model_state_dict'])
 
@@ -668,6 +664,8 @@ def main():
     # 训练
     parser.add_argument('--epochs', type=int, default=200)
     parser.add_argument('--batch_size', type=int, default=64)
+    parser.add_argument('--num_workers', type=int, default=0,
+                        help='DataLoader worker count (Windows default: 0)')
     parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--weight_decay', type=float, default=1e-4)
     parser.add_argument('--warmup', type=int, default=10,
@@ -706,15 +704,14 @@ def main():
             model = create_model_v2(args.model, num_classes=n_cls,
                                     dropout=args.dropout).to(device)
 
-        ckpt_path = args.ckpt or f'models/best_{args.model}_v3.pth'
-        ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+        ckpt_path = args.ckpt or os.path.join(MODEL_DIR, f'best_{args.model}_v3.pth')
+        ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
         model.load_state_dict(ckpt['model_state_dict'])
 
         _, _, te_ldr, _ = create_dataloaders(
             x_train, y_train, x_test, y_test,
             batch_size=args.batch_size, seed=args.seed)
 
-        cls_w = torch.ones(n_cls).to(device)
         criterion = nn.CrossEntropyLoss()
         result = validate(model, te_ldr, criterion, device)
         print(f"Test Acc: {result['acc']:.4f}  Macro F1: {result['macro_f1']:.4f}")

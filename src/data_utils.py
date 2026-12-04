@@ -6,12 +6,32 @@
 
 import json
 import os
+from pathlib import Path
 
-DATA_DIR = 'data/processed/'
+import numpy as np
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = str(PROJECT_ROOT / 'data' / 'processed')
+MODEL_DIR = str(PROJECT_ROOT / 'models')
+RESULT_DIR = str(PROJECT_ROOT / 'results')
 META_PATH = os.path.join(DATA_DIR, 'dataset_meta.json')
 
 _DEFAULT_CLASS_NAMES = ['chest_fly', 'chest_press', 'lat_pulldown',
                         'seated_row', 'tricep_extension']
+
+
+def load_array(path, dtype=None, mmap_mode=None):
+    """读取数值数组；对 ZIP 下载中常见的 Git LFS 占位文件给出明确提示。"""
+    path = Path(path)
+    with path.open('rb') as handle:
+        if handle.read(64).startswith(b'version https://git-lfs.github.com/spec/v1'):
+            raise ValueError(
+                f'{path} is a Git LFS pointer, not the actual dataset. '
+                'Clone the original repository and run git lfs pull, or replace '
+                'this file with the real data. ZIP downloads do not include LFS data.'
+            )
+    array = np.load(path, allow_pickle=False, mmap_mode=mmap_mode)
+    return array.astype(dtype, copy=False) if dtype is not None else array
 
 
 def load_meta():

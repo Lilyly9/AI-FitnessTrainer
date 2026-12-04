@@ -13,7 +13,6 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import math
 
 
 # ============================================================
@@ -141,43 +140,10 @@ class DeepConvLSTM(nn.Module):
 # ============================================================
 # Gesture1DCNN — 原始模型（向后兼容）
 # ============================================================
-class Gesture1DCNN(nn.Module):
-    def __init__(self, input_channels=6, num_classes=5, dropout=0.5):
-        super().__init__()
-        self.conv1 = nn.Conv1d(input_channels, 32, 11, padding=5)
-        self.in1 = nn.InstanceNorm1d(32)
-        self.pool1 = nn.MaxPool1d(2)
-        self.drop1 = nn.Dropout(dropout)
-        self.conv2 = nn.Conv1d(32, 64, 7, padding=3)
-        self.in2 = nn.InstanceNorm1d(64)
-        self.pool2 = nn.MaxPool1d(2)
-        self.drop2 = nn.Dropout(dropout)
-        self.conv3 = nn.Conv1d(64, 128, 3, padding=1)
-        self.in3 = nn.InstanceNorm1d(128)
-        self.pool3 = nn.MaxPool1d(2)
-        self.drop3 = nn.Dropout(dropout)
-        self.gap = nn.AdaptiveAvgPool1d(1)
-        self.gmp = nn.AdaptiveMaxPool1d(1)
-        self.fc = nn.Linear(256, num_classes)
-
-    def _extract_features(self, x):
-        x = self.pool1(F.relu(self.in1(self.conv1(x))))
-        x = self.drop1(x)
-        x = self.pool2(F.relu(self.in2(self.conv2(x))))
-        x = self.drop2(x)
-        x = self.pool3(F.relu(self.in3(self.conv3(x))))
-        x = self.drop3(x)
-        return torch.cat([self.gap(x).flatten(1), self.gmp(x).flatten(1)], dim=1)
-
-    def forward(self, x, return_features=False):
-        features = self._extract_features(x)
-        logits = self.fc(features)
-        if return_features:
-            return logits, features, None
-        return logits
-
-    def get_features(self, x):
-        return self._extract_features(x)
+try:
+    from .model import Gesture1DCNN
+except ImportError:
+    from model import Gesture1DCNN
 
 
 # ============================================================

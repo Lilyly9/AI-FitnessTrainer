@@ -1,69 +1,84 @@
 # AI-FitnessTrainer
 
-基于1D卷积神经网络（1D CNN）的健身动作分类系统。
+基于可穿戴设备 IMU 时序数据的健身动作识别与次数统计项目。输入为加速度计、陀螺仪的六通道数据，支持 CNN、残差 CNN、TCN、LSTM 和 Transformer 模型。
 
-## 项目简介
+## 环境安装
 
-从可穿戴设备IMU传感器（加速度计+陀螺仪）时间序列数据中，自动识别5种健身动作类型。
+Python 3.10+，在项目根目录执行：
 
-## 环境配置
-
-- Python 3.9+
-- conda 环境：`fitness`
-- 主要依赖：torch, numpy, pandas, matplotlib, scikit-learn
-
-```bash
-pip install -r requirements.txt
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-## 数据说明
+如需运行探索笔记本，安装 `requirements-dev.txt`。GPU 训练需要与本机 CUDA 环境匹配的 PyTorch。
 
-- 数据集：Gym Gesture Classification Dataset（IEEE DataPort）
-- 传感器通道（6通道）：acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z
-- 动作类别（5类）：chest_fly(0), chest_press(1), lat_pulldown(2), seated_row(3), tricep_extension(4)
-- 受试者：1~4 训练，5 测试（按受试者划分，避免数据泄露）
+## 先准备真实数据
 
-## 预处理流程
+当前下载目录中的许多 `.npy`、`.csv` 文件是 **Git LFS 指针**，不是实际数据。若文件内容以 `version https://git-lfs.github.com/spec/v1` 开头，需要用真实数据替换后才能预处理或训练。
 
-1. 列名标准化：将原始列名映射为规范名称
-2. 标签映射：字符串标签 → 0~4 数字标签
-3. 缺失值处理：前向填充（ffill）传感器通道
-4. Min-Max 归一化（基于训练集计算参数，应用于测试集）
-5. 滑动窗口：窗口 200，步长 100，按受试者单独切分
-6. 输出：`data/processed/x_train.npy, y_train.npy, x_test.npy, y_test.npy`
+从原始 Git 仓库克隆后，可在克隆目录运行 `git lfs pull` 下载大文件；ZIP 解压目录没有 `.git`，不能直接使用此命令。也可以自行准备原始数据并重新预处理。仓库未附带训练好的模型权重。
 
-## 模型结构
+- Gym Gesture：`data/raw/gym_gesture/imu_dataset.csv`，5 种动作。
+- MM-Fit：原始 session 文件放在 `data/raw/mm-fit/`；也支持已提取的 `data/processed/mmfit_processed.csv`。
+- RecoFit：`data/raw/recofit/exercise_data.50.0000_multionly.mat`。
 
-- 3层 1D CNN + InstanceNorm + 最大池化 + 全局平均/最大池化 + 全连接
-- 输入形状：(batch, 6, 200)
-- 输出：5 类健身动作
+各数据集下载说明见 `python scripts/download_datasets.py`。
 
-## 训练策略
+## 预处理、训练与推理
 
-- 损失函数：加权交叉熵 + 标签平滑
-- 优化器：SGD + Nesterov动量 + 余弦暖重启
-- 数据增强：Mixup + 噪声 + 缩放 + 时间偏移 + 时间扭曲
-- 集成学习：3模型投票
-- 批次大小：32，训练轮次：80
+```powershell
+# Gym Gesture：按受试者划分训练/测试集
+python src/data_preprocessing.py --dataset gym_gesture
 
-## 使用方法
+# 或处理并合并多个数据集
+python src/data_preprocessing.py --dataset gym_gesture mmfit --merge
 
-```bash
-# 1. 数据预处理
-python src/data_preprocessing.py
+# 训练：快速使用基础 CNN，或将模型换为 TCN 等
+python src/trainer_v3.py --model Gesture1DCNN --epochs 80 --ema
+python src/trainer_v3.py --model TCN --loss combined --epochs 200 --ema
 
-# 2. 模型训练
-python src/train.py
-
-# 3. 模型演示
-python src/demo.py
+# 加载最佳权重评估 / 自动发现模型演示
+python src/trainer_v3.py --model TCN --eval --ckpt models/best_TCN_v3.pth
+python src/demo.py --model_dir models --num_samples 5
 ```
 
-## 输出产物
+输入窗口形状为 `(N, 6, 200)`，通道顺序为 `acc_x, acc_y, acc_z, gyro_x, gyro_y, gyro_z`。类别数和类别顺序以 `data/processed/dataset_meta.json` 为准；当前附带的合并配置为 14 类。单独预处理 Gym Gesture 会同步生成 5 类配置。
 
-- `data/processed/` — 预处理后的训练/测试集
-- `models/best_model.pth` — 最佳单模型
-- `models/model_seed*.pth` — 集成模型
-- `results/training_curve.png` — 训练曲线
-- `results/confusion_matrix.png` — 混淆矩阵
-- `results/classification_report.txt` — 分类报告
+训练使用 AdamW、学习率预热和余弦衰减，支持加权采样、数据增强、Focal Loss、对比学习、三元组损失与 EMA。`--num_workers` 默认为 `0`，可以按机器条件增加；CUDA 环境自动启用固定页内存传输。
+
+`--domain_adv` 需要与样本逐一对应的 `domain_train.npy`，且至少包含两个已知域。`-1` 表示未知域，不参与域分类损失。当前 Gym Gesture 和 MM-Fit 都属于手腕域，只有这两个数据集时不应开启该选项。
+
+训练内部验证集仍从训练窗口中分层抽样，重叠窗口可能相关；正式比较模型时，应另行按受试者或 session 划分验证集。测试数据不参与本次训练入口的模型选择。
+
+模型保存为 `models/best_<模型名>_v3.pth`，包含完整参数、BatchNorm 缓冲区、类别名称与配置。报告、曲线和特征文件输出到 `results/`。推理支持当前 checkpoint、历史 `best_model.pth` 和集成权重；存在多个当前版本模型时自动选最近修改的文件，也可将指定权重单独放入目录以明确选择。
+
+## 动作计数
+
+```powershell
+python src/run_counter.py --input data/raw/gym_gesture/imu_dataset.csv --mode file --use-labels --save-json
+python src/run_counter.py --input data/raw/gym_gesture/imu_dataset.csv --mode stream --exercise chest_press --stream-speed 0
+```
+
+使用 `--auto` 时需要先训练并提供模型。`ExerciseClassifier` 支持单窗口识别、分批处理连续片段和流式识别；流式识别只保留未处理的尾部窗口。传入的数据应使用与训练一致的通道顺序和归一化参数；`normalize_sensor_data` 仅提供 Min-Max 变换，不会自动还原各数据集的完整预处理步骤。若训练数据经过全局 Z-score，还需复用对应的 `norm_params.npz`，才能保持分布一致。
+
+## 验证
+
+```powershell
+python -m unittest discover -s tests -v
+python -m compileall -q src scripts tests
+```
+
+测试使用模拟数据，不依赖下载数据或 GPU，覆盖模型前后向、增强、滑动窗口、流式去重、分批推理、旧权重兼容、EMA、域标签对齐和损失函数的数值稳定性。
+
+## 目录与清理
+
+- `src/`：模型、训练、推理、预处理、计数与可视化。
+- `scripts/`：数据下载指引及数据审计。
+- `tests/`：可独立运行的回归测试。
+- `notebooks/`：数据准备与探索记录。
+- `data/`：原始数据、处理结果及元信息。
+- `results/`：已有实验报告与可再生成的图表、特征。
+
+本次清理移除了未被代码引用的重复 MM-Fit CSV、已不存在的 `analysis` 模块的遗留测试，以及机器相关的 `.claude/settings.local.json`；重复的基础 CNN 实现已合并。`requirement.txt` 统一更名为 `requirements.txt`，Jupyter 依赖移入开发依赖。已有实验报告、笔记本和数据备份予以保留。

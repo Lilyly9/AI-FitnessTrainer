@@ -10,6 +10,18 @@ from datasets.preprocess_gym_gesture import create_windows
 
 
 class TestCreateWindows(unittest.TestCase):
+    def test_empty_and_short_groups_have_consistent_shape(self):
+        for size in (0, 50):
+            df = pd.DataFrame({'a': np.zeros(size), 'label': np.zeros(size, dtype=int)})
+            windows, labels = create_windows(df, 200, 100, ['a'], 'label')
+            self.assertEqual(windows.shape, (0, 1, 200))
+            self.assertEqual(labels.shape, (0,))
+
+    def test_nonfinite_windows_are_skipped(self):
+        df = pd.DataFrame({'a': np.full(200, np.inf), 'label': np.zeros(200, dtype=int)})
+        windows, _ = create_windows(df, 200, 100, ['a'], 'label')
+        self.assertEqual(len(windows), 0)
+
     def test_basic_shape(self):
         """通过构造带标签列的 DataFrame 测试窗口创建。"""
         data = np.random.randn(500, 6).astype(np.float32)

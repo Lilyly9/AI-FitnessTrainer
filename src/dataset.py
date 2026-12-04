@@ -18,7 +18,12 @@ IMU 数据集封装 — 支持文件路径/内存数组两种创建方式。
 import torch
 from torch.utils.data import Dataset, WeightedRandomSampler
 import numpy as np
-from collections import Counter
+from os import PathLike
+
+try:
+    from .data_utils import load_array
+except ImportError:
+    from data_utils import load_array
 
 
 class GestureDataset(Dataset):
@@ -36,10 +41,37 @@ class GestureDataset(Dataset):
                  noise_std=0.08, scale_range=(0.7, 1.3),
                  warp_range=(0.8, 1.2), shift_max=20,
                  mask_ratio=0.1, channel_drop_prob=0.15,
-                 rotation_prob=0.3):
-        self.x = np.load(x_path, allow_pickle=True).astype(np.float32)
-        self.y = np.load(y_path, allow_pickle=True).astype(np.int64).flatten()
+                 rotation_prob=0.3, domains=None):
+        self.x = (load_array(x_path, np.float32, mmap_mode='c')
+                  if isinstance(x_path, (str, PathLike))
+                  else np.asarray(x_path, dtype=np.float32))
+        labels = (load_array(y_path) if isinstance(y_path, (str, PathLike))
+                  else np.asarray(y_path))
+        if (not np.issubdtype(labels.dtype, np.integer)
+                or np.any(labels < 0)):
+            raise ValueError('Labels must be non-negative integers')
+        self.y = labels.astype(np.int64, copy=False).reshape(-1)
+        if self.x.ndim != 3 or min(self.x.shape) == 0:
+            raise ValueError('Expected non-empty sensor data with shape (N, C, T)')
+        if len(self.x) != len(self.y):
+            raise ValueError('Sensor data and labels must have the same length')
+        self.d = None
+        if domains is not None:
+            domains = np.asarray(domains)
+            if (not np.issubdtype(domains.dtype, np.integer)
+                    or np.any(domains < -1) or domains.size != len(self.x)):
+                raise ValueError('Domains must be integer labels >= -1, one per sample')
+            self.d = domains.astype(np.int64, copy=False).reshape(-1)
         self.train = train
+
+        if (noise_std < 0 or shift_max < 0 or int(shift_max) != shift_max
+                or not 0 <= mask_ratio <= 1
+                or not 0 <= channel_drop_prob <= 1
+                or not 0 <= rotation_prob <= 1):
+            raise ValueError('Invalid augmentation parameters')
+        for value in (scale_range, warp_range):
+            if len(value) != 2 or not 0 < value[0] <= value[1]:
+                raise ValueError('Augmentation ranges must be positive and ordered')
 
         # 增强参数
         self.noise_std = noise_std
@@ -53,30 +85,22 @@ class GestureDataset(Dataset):
     @classmethod
     def from_arrays(cls, x_array, y_array, train=True, **kwargs):
         """从内存数组创建数据集。"""
-        ds = cls.__new__(cls)
-        ds.x = np.asarray(x_array, dtype=np.float32)
-        ds.y = np.asarray(y_array, dtype=np.int64).flatten()
-        ds.train = train
-        ds.noise_std = kwargs.get('noise_std', 0.08)
-        ds.scale_range = kwargs.get('scale_range', (0.7, 1.3))
-        ds.warp_range = kwargs.get('warp_range', (0.8, 1.2))
-        ds.shift_max = kwargs.get('shift_max', 20)
-        ds.mask_ratio = kwargs.get('mask_ratio', 0.1)
-        ds.channel_drop_prob = kwargs.get('channel_drop_prob', 0.15)
-        ds.rotation_prob = kwargs.get('rotation_prob', 0.3)
-        return ds
+        return cls(x_array, y_array, train=train, **kwargs)
 
     def __len__(self):
         return len(self.x)
 
     def __getitem__(self, idx):
-        x = self.x[idx].copy()
+        x = self.x[idx]
         y = self.y[idx]
 
         if self.train:
-            x = self._augment(x)
+            x = self._augment(x.copy())
 
-        return torch.tensor(x), torch.tensor(int(y), dtype=torch.long)
+        sample = (torch.from_numpy(x), torch.tensor(int(y), dtype=torch.long))
+        if self.d is not None:
+            return (*sample, torch.tensor(int(self.d[idx]), dtype=torch.long))
+        return sample
 
     def _augment(self, x):
         """增强增强 pipeline — 按概率独立应用多种变换。"""
@@ -98,15 +122,13 @@ class GestureDataset(Dataset):
                 x[c] = np.interp(t, t * warp, x[c])
 
         # 4) Time Mask: 随机遮挡连续时间步
-        if np.random.rand() < 0.5:
+        if self.mask_ratio > 0 and np.random.rand() < 0.5:
             T = x.shape[1]
-            mask_len = max(4, int(T * np.random.uniform(0.05, self.mask_ratio)))
+            mask_len = max(1, int(T * np.random.uniform(0, self.mask_ratio)))
             if mask_len < T - 1:
                 start = np.random.randint(0, T - mask_len)
                 # 用该通道均值填充而非置零（更温和）
-                for c in range(x.shape[0]):
-                    ch_mean = x[c].mean()
-                    x[c, start:start + mask_len] = ch_mean
+                x[:, start:start + mask_len] = x.mean(axis=1, keepdims=True)
 
         # 5) Channel Drop: 随机丢弃一个通道
         if np.random.rand() < self.channel_drop_prob:
@@ -165,7 +187,7 @@ class GestureDataset(Dataset):
 
 
 def create_balanced_sampler(y, num_samples=None):
-    """创建加权采样器，使每个 batch 内类别均衡。
+    """创建加权采样器，在多次采样中平衡类别（不保证单个 batch 均衡）。
 
     参数:
       y: 训练标签数组 (N,) 或 标签文件路径
@@ -178,21 +200,17 @@ def create_balanced_sampler(y, num_samples=None):
       sampler = create_balanced_sampler('data/processed/y_train.npy')
       loader = DataLoader(ds, batch_size=64, sampler=sampler)
     """
-    if isinstance(y, str):
-        y = np.load(y).astype(np.int64).flatten()
+    if isinstance(y, (str, PathLike)):
+        y = load_array(y).reshape(-1)
     else:
         y = np.asarray(y, dtype=np.int64).flatten()
 
-    counter = Counter(y)
+    if len(y) == 0:
+        raise ValueError('Cannot sample an empty label array')
+    # inverse 支持不连续的类别编号，例如 [2, 5, 9]。
+    _, inverse, counts = np.unique(y, return_inverse=True, return_counts=True)
     n_samples = len(y)
-    n_classes = len(counter)
-
-    # 反频率权重：样本越少的类，被采样概率越高
-    class_weights = np.ones(n_classes, dtype=np.float32)
-    for cls, count in counter.items():
-        class_weights[cls] = n_samples / (n_classes * count)
-
-    sample_weights = class_weights[y]
+    sample_weights = 1.0 / counts[inverse]
 
     if num_samples is None:
         num_samples = n_samples

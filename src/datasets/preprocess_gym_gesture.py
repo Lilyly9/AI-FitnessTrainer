@@ -16,6 +16,7 @@ import pandas as pd
 import numpy as np
 from collections import Counter
 import os
+import json
 
 DATA_PATH = 'data/raw/gym_gesture/imu_dataset.csv'
 OUT_DIR = 'data/processed/'
@@ -34,17 +35,22 @@ DOMAIN_ID = 'wrist'  # Gym Gesture 传感器佩戴位置：手腕 (Arduino Nano 
 
 
 def create_windows(group, window_size, step_size, sensor_cols, label_col):
-    data = group[sensor_cols].values
+    if window_size < 1 or step_size < 1:
+        raise ValueError('window_size and step_size must be positive')
+    data = group[sensor_cols].to_numpy(dtype=np.float32)
     labels = group[label_col].values
     windows, window_labels = [], []
     for start in range(0, len(data) - window_size + 1, step_size):
         end = start + window_size
         window = data[start:end].T
-        if np.isnan(window).any():
+        if not np.isfinite(window).all() or pd.isna(labels[start:end]).any():
             continue
         windows.append(window)
         window_labels.append(Counter(labels[start:end]).most_common(1)[0][0])
-    return np.array(windows), np.array(window_labels)
+    if not windows:
+        return (np.empty((0, len(sensor_cols), window_size), dtype=np.float32),
+                np.empty(0, dtype=np.int64))
+    return np.stack(windows), np.asarray(window_labels, dtype=np.int64)
 
 
 def process_dataset(df, window_size, step_size, sensor_cols, id_col, label_col):
@@ -55,6 +61,8 @@ def process_dataset(df, window_size, step_size, sensor_cols, id_col, label_col):
         all_windows.append(wins)
         all_labels.append(labs)
         print(f"  受试者 {athlete_id}: {len(wins)} 个窗口")
+    if not all_windows:
+        return create_windows(df, window_size, step_size, sensor_cols, label_col)
     return np.concatenate(all_windows), np.concatenate(all_labels)
 
 
@@ -85,7 +93,8 @@ def preprocess():
         df[LABEL_COL] = df[LABEL_COL].map(LABEL_MAP)
 
     # 缺失值 & 提取列
-    df[SENSOR_COLS] = df[SENSOR_COLS].ffill()
+    # 缺失值只能在同一受试者内填充，避免将训练人员的数据带入测试人员。
+    df[SENSOR_COLS] = df.groupby(ID_COL, sort=False)[SENSOR_COLS].ffill()
     df = df[SENSOR_COLS + [LABEL_COL, ID_COL]].copy()
 
     # 按受试者划分
@@ -132,6 +141,18 @@ def preprocess():
     domain_test = np.ones(len(x_test), dtype=np.int64)
     np.save(os.path.join(OUT_DIR, f'{dataset_name}_domain_train.npy'), domain_train)
     np.save(os.path.join(OUT_DIR, f'{dataset_name}_domain_test.npy'), domain_test)
+    np.save(os.path.join(OUT_DIR, 'domain_train.npy'), domain_train)
+    np.save(os.path.join(OUT_DIR, 'domain_test.npy'), domain_test)
+    np.savez(os.path.join(OUT_DIR, 'gym_gesture_norm_params.npz'),
+             min=min_v.to_numpy(), max=max_v.to_numpy(), norm_type='minmax')
+    # 与本次写入的无前缀数组保持一致，避免遗留多数据集的类别配置。
+    meta = {'num_classes': len(LABEL_MAP),
+            'class_names': list(LABEL_MAP),
+            'label_sets': {dataset_name: list(LABEL_MAP.values())},
+            'domain_info': {'num_domains': 2, 'domain_names': ['forearm', 'wrist'],
+                            'dataset_domains': {dataset_name: 1}}}
+    with open(os.path.join(OUT_DIR, 'dataset_meta.json'), 'w', encoding='utf-8') as handle:
+        json.dump(meta, handle, ensure_ascii=False, indent=2)
     print(f"Domain label: {DOMAIN_ID} (id=1)")
     print(f"已保存到 data/processed/")
 

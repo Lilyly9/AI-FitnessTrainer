@@ -18,16 +18,19 @@ import os
 import random
 import argparse
 import glob
-from model import create_model
-from data_utils import NUM_CLASSES, CLASS_NAMES
-
-DATA_DIR = 'data/processed/'
-MODEL_DIR = 'models/'
+try:
+    from .model import create_model
+    from .model_v2 import create_model_v2
+    from .data_utils import CLASS_NAMES, DATA_DIR, MODEL_DIR, load_array
+except ImportError:
+    from model import create_model
+    from model_v2 import create_model_v2
+    from data_utils import CLASS_NAMES, DATA_DIR, MODEL_DIR, load_array
 
 
 def load_model(model_path, device):
     """加载单个模型，兼容 checkpoint dict 和纯 state_dict 两种格式。"""
-    state = torch.load(model_path, map_location=device)
+    state = torch.load(model_path, map_location=device, weights_only=True)
     if 'model_state_dict' in state:
         model_name = state.get('model_name', 'Gesture1DCNN')
         weights = state['model_state_dict']
@@ -38,10 +41,21 @@ def load_model(model_path, device):
         weights = state
         print(f'  来源: {os.path.basename(model_path)}')
 
-    n_cls = weights['fc.weight'].shape[0]
-    m = create_model(model_name=model_name, input_channels=6, num_classes=n_cls).to(device)
+    fc_weights = [v for k, v in weights.items()
+                  if k.startswith('fc.') and k.endswith('weight') and v.ndim == 2]
+    if not fc_weights:
+        raise ValueError(f'Cannot determine number of classes from {model_path}')
+    n_cls = fc_weights[-1].shape[0]
+    factory = (create_model if model_name in
+               {'Gesture1DCNN', 'GestureCNNTransformer', 'GestureMultiScaleCNN'}
+               else create_model_v2)
+    config = state.get('model_config', {}) if 'model_state_dict' in state else {}
+    m = factory(model_name=model_name, input_channels=6, num_classes=n_cls,
+                **config).to(device)
     m.load_state_dict(weights)
     m.eval()
+    m.num_classes = n_cls
+    m.class_names = state.get('class_names') if 'model_state_dict' in state else None
     return m, model_name, n_cls
 
 
@@ -74,6 +88,11 @@ def _find_model_files(model_dir):
     if legacy:
         return legacy
 
+    # 当前统一训练入口的输出。只选最新的一次训练，避免混合集成不同标签空间。
+    current = glob.glob(os.path.join(model_dir, 'best_*_v3.pth'))
+    if current:
+        return [max(current, key=os.path.getmtime)]
+
     return []
 
 
@@ -84,7 +103,7 @@ def load_ensemble(model_dir=MODEL_DIR):
     model_files = _find_model_files(model_dir)
     if not model_files:
         raise FileNotFoundError(
-            f"未找到模型文件。请先运行 train_ensemble.py 或 train_67class.py。\n"
+            f"未找到模型文件。请先运行 python src/trainer_v3.py。\n"
             f"  搜索路径: {model_dir}\n"
             f"  期望文件: ensemble/model_*_weights.pth 或 best_model.pth"
         )
@@ -97,14 +116,16 @@ def load_ensemble(model_dir=MODEL_DIR):
     if len(models) > 1:
         print(f"已加载 {len(models)} 个集成模型 (soft voting)")
     else:
-        print(f"已加载单模型 ({mname}, {models[0].fc.out_features}类)")
+        print(f"已加载单模型 ({mname}, {models[0].num_classes}类)")
+    if len({m.num_classes for m in models}) != 1:
+        raise ValueError('Ensemble models must have the same number of classes')
     return models, device
 
 
 def predict(models, device, sample):
     """集成推理（单模型退化为直接预测）。"""
     x = torch.tensor(sample, dtype=torch.float32).unsqueeze(0).to(device)
-    n_cls = models[0].fc.out_features
+    n_cls = models[0].num_classes
     with torch.no_grad():
         logits = torch.zeros(1, n_cls).to(device)
         for m in models:
@@ -123,14 +144,13 @@ def main():
                         help='展示样本数 (默认: 5)')
     args = parser.parse_args()
 
-    x_test = np.load(os.path.join(DATA_DIR, 'x_test.npy'),
-                     allow_pickle=True).astype(np.float32)
-    y_test = np.load(os.path.join(DATA_DIR, 'y_test.npy'),
-                     allow_pickle=True).astype(np.int64).flatten()
+    x_test = load_array(os.path.join(DATA_DIR, 'x_test.npy'), np.float32, mmap_mode='c')
+    y_test = load_array(os.path.join(DATA_DIR, 'y_test.npy'), np.int64).reshape(-1)
 
     models, device = load_ensemble(args.model_dir)
-    n_cls = models[0].fc.out_features
-    cls_names = CLASS_NAMES if len(CLASS_NAMES) == n_cls else [f'Class_{i}' for i in range(n_cls)]
+    n_cls = models[0].num_classes
+    cls_names = models[0].class_names or (CLASS_NAMES if len(CLASS_NAMES) == n_cls
+                                        else [f'Class_{i}' for i in range(n_cls)])
 
     print(f"Device: {device}  |  类别: {n_cls}  |  测试样本: {len(x_test)}")
     print("=" * 70)

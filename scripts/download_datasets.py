@@ -73,7 +73,7 @@ def main():
     print("  3. 合并数据集（可选）:")
     print("     python src/datasets/merge_datasets.py --datasets gym_gesture recofit recgym")
     print("  4. 训练:")
-    print("     python src/train.py")
+    print("     python src/trainer_v3.py --model Gesture1DCNN")
     print()
 
 
