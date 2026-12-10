@@ -193,6 +193,7 @@ async function start() {
     const vision = await FilesetResolver.forVisionTasks("./vendor/mediapipe/wasm");
     state.landmarker = await PoseLandmarker.createFromOptions(vision, {
       baseOptions: { modelAssetPath: "./models/pose_landmarker_lite.task", delegate: "CPU" },
+      canvas: document.createElement("canvas"),
       runningMode: "VIDEO", numPoses: 1, minPoseDetectionConfidence: 0.55,
       minPosePresenceConfidence: 0.55, minTrackingConfidence: 0.55,
     });
