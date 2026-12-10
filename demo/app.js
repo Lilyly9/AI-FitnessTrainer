@@ -157,8 +157,6 @@ function updateStudent(points) {
   const label = state.studentModel.classes[winner];
   const confidence = state.studentVotes.filter((vote) => vote.index === winner)
     .reduce((sum, vote) => sum + vote.confidence, 0) / counts.get(winner);
-  $("studentPrediction").textContent = modelExerciseNames[label] || label;
-  $("studentConfidence").textContent = `视觉学生 · ${Math.round(confidence * 100)}% · 平滑投票`;
 }
 
 function renderLoop() {
@@ -223,8 +221,6 @@ function stop() {
   state.stream?.getTracks().forEach((track) => track.stop());
   state.stream = null; video.srcObject = null;
   state.studentFrames = []; state.studentVotes = [];
-  $("studentPrediction").textContent = "等待姿态";
-  $("studentConfidence").textContent = "视觉学生待机";
   state.landmarker?.close(); state.landmarker = null;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   $("placeholder").hidden = false;
@@ -241,8 +237,6 @@ function stop() {
 function reset() {
   state.reps = 0; state.phase = "up"; state.lastRepAt = 0; state.history = [];
   state.studentFrames = []; state.studentVotes = [];
-  $("studentPrediction").textContent = "等待姿态";
-  $("studentConfidence").textContent = "视觉学生等待新窗口";
   $("repCount").textContent = "00"; $("rangeBar").style.width = "0%";
   $("rangeText").textContent = "等待动作"; drawChart();
 }

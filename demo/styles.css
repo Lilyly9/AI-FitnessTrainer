@@ -5,3 +5,24 @@
 @media(max-width:430px){.metrics-column{grid-template-columns:1fr}.insight-panel{min-height:210px}.exercise-select{font-size:0}.exercise-select select{font-size:12px}.camera-frame{min-height:190px}.research-row{grid-template-columns:1fr}.research-copy{grid-column:auto}.score-card{min-height:100px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 .model-live{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:9px 11px;border:1px solid #79e0bc30;background:#79e0bc0b;border-radius:6px;font-size:10px;color:var(--muted)}.model-live strong{font-size:12px;color:var(--mint)}.model-live small{margin-left:auto;color:var(--quiet);font-size:9px}
+
+/* Larger interface labels; the rep count itself keeps its existing size. */
+body{font-size:clamp(16px,1.05vw,18px)}
+.brand strong{font-size:20px;letter-spacing:0}
+.session-status{font-size:16px}
+.eyebrow{font-size:13px}
+.panel-head h2{font-size:20px}
+.exercise-select,.exercise-select select{font-size:16px}
+.exercise-select select{min-height:44px}
+.camera-placeholder strong{font-size:20px}
+.camera-placeholder span:last-child{font-size:16px}
+.camera-tag{font-size:13px}
+.angle-tag{font-size:14px}
+.primary-button,.secondary-button{height:48px;font-size:17px}
+.button-symbol{font-size:14px}
+.live-pill{font-size:13px}
+.rep-unit{font-size:25px}
+.rep-label{font-size:16px}
+.meter-heading,.meter-scale{font-size:14px}
+.unit-label,.chart-labels{font-size:13px}
+.signal-legend{font-size:14px}
