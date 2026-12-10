@@ -186,7 +186,7 @@ function renderLoop() {
 async function start() {
   startButton.disabled = true;
   startButton.textContent = "正在加载姿态模型…";
-  $("cameraHelp").textContent = "正在加载本地姿态引擎与模型。";
+  $("sessionText").textContent = "正在加载姿态模型…";
   try {
     ({ FilesetResolver, PoseLandmarker, DrawingUtils } = await import(
       "./vendor/mediapipe/vision_bundle.mjs"));
@@ -208,15 +208,13 @@ async function start() {
     resetButton.disabled = false;
     $("sessionText").textContent = "姿态追踪已启动";
     document.querySelector(".session-status .status-dot").classList.add("active");
-    $("cameraHelp").textContent = "画面仅在本机浏览器处理，不会上传。";
     renderLoop();
   } catch (error) {
     startButton.disabled = false;
     startButton.textContent = "启动摄像头";
     const message = error.name === "NotAllowedError" ? "请允许浏览器访问摄像头后重试。" :
       error.name === "NotFoundError" ? "没有找到可用摄像头。" : `启动失败：${error.message}`;
-    $("cameraHelp").textContent = message;
-    $("sessionText").textContent = "需要检查摄像头或网络";
+    $("sessionText").textContent = message;
   }
 }
 
@@ -254,18 +252,4 @@ resetButton.addEventListener("click", reset);
 exerciseSelect.addEventListener("change", () => { state.phase = "up"; $("repLabel").textContent = exerciseSelect.value === "auto" ? "等待识别" : exerciseNames[exerciseSelect.value]; });
 window.addEventListener("resize", drawChart);
 
-fetch("./metrics.json").then((response) => response.ok ? response.json() : null).then((data) => {
-  if (!data?.models) return;
-  $("teacherAccuracy").innerHTML = `${(data.models.imu_pose_teacher.accuracy * 100).toFixed(1)}<span>%</span>`;
-  $("studentAccuracy").textContent = `${(data.models.pose_student_distilled.accuracy * 100).toFixed(1)}%`;
-  $("poseBaselineAccuracy").textContent = `${(data.models.pose_student_supervised.accuracy * 100).toFixed(1)}%`;
-  const gain = (data.models.pose_student_distilled.accuracy - data.models.pose_student_supervised.accuracy) * 100;
-  $("studentGain").textContent = `蒸馏增益：${gain >= 0 ? "+" : ""}${gain.toFixed(1)} 个百分点（同架构）`;
-  $("summaryBaseline").textContent = `姿态摘要 MLP ${(data.models.pose_summary_supervised.accuracy * 100).toFixed(1)}%`;
-  $("datasetCounts").textContent = `${data.train_bouts} 条训练 / ${data.test_bouts} 条留出测试`;
-  $("datasetSessions").textContent = `${data.train_sessions.join(", ")} 训练 / ${data.test_sessions.join(", ")} 留出`;
-  $("sessionScores").textContent = `分 session 学生准确率：${Object.entries(data.per_test_session)
-    .map(([session, result]) => `${session} ${(result.models.pose_student_distilled.accuracy * 100).toFixed(1)}%`)
-    .join(" · ")}`;
-}).catch(() => {});
 drawChart();
