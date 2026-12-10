@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101715">
+  <title>FORM / AI 健身动作实验台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="FORM AI 健身动作实验台首页">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span><strong>FORM</strong><small>AI FITNESS LAB</small></span>
+      </a>
+      <div class="session-status"><span class="status-dot"></span><span id="sessionText">摄像头未启动</span></div>
+    </header>
+
+    <section class="intro">
+      <div>
+        <p class="eyebrow">实时动作捕捉 · 训练演示</p>
+        <h1>把每一次动作，<em>看清楚。</em></h1>
+        <p class="intro-copy">摄像头提取身体关键点，追踪关节角度与动作次数。</p>
+      </div>
+      <div class="model-chip"><span class="chip-icon" aria-hidden="true">✳</span><span><b>姿态引擎</b><small>MediaPipe · 浏览器本地推理</small></span></div>
+    </section>
+
+    <section class="workspace" aria-label="实时训练工作区">
+      <div class="camera-panel panel">
+        <div class="panel-head">
+          <div><p class="eyebrow">LIVE CAMERA</p><h2>动作画面</h2></div>
+          <label class="exercise-select">动作模式
+            <select id="exercise">
+              <option value="auto">自动识别</option>
+              <option value="squat">深蹲</option>
+              <option value="curl">二头弯举</option>
+              <option value="pushup">俯卧撑</option>
+              <option value="lunge">弓步蹲</option>
+            </select>
+          </label>
+        </div>
+        <div class="camera-frame" id="cameraFrame">
+          <video id="webcam" playsinline muted></video>
+          <canvas id="overlay" aria-label="人体姿态关键点叠加层"></canvas>
+          <div class="camera-placeholder" id="placeholder">
+            <div class="target-icon" aria-hidden="true"><span></span></div>
+            <strong>准备好开始训练</strong>
+            <span>站在镜头前，尽量让全身保持在画面内</span>
+          </div>
+          <div class="camera-tag"><span class="status-dot"></span><span id="cameraTagText">等待相机</span></div>
+          <div class="angle-tag"><span>膝关节</span><b id="kneeAngle">—°</b><i></i><span>肘关节</span><b id="elbowAngle">—°</b></div>
+        </div>
+        <div class="camera-controls">
+          <button class="primary-button" id="startButton" type="button"><span class="button-symbol" aria-hidden="true">▶</span>启动摄像头</button>
+          <button class="secondary-button" id="resetButton" type="button" disabled>重置计数</button>
+            <p id="cameraHelp">动作识别运行在本机浏览器；计数按关节角度周期判断。</p>
+        </div>
+      </div>
+
+      <aside class="metrics-column">
+        <article class="rep-panel panel">
+          <div class="panel-head compact"><div><p class="eyebrow">CURRENT SET</p><h2>本组训练</h2></div><span class="live-pill" id="trackingPill">待机</span></div>
+          <div class="rep-value"><span id="repCount">00</span><span class="rep-unit">次</span></div>
+          <div class="rep-label"><span class="rep-ring" aria-hidden="true"></span><span id="repLabel">深蹲</span><span class="rep-divider">/</span><span>有效动作</span></div>
+          <div class="angle-meter">
+            <div class="meter-heading"><span>关节活动范围</span><span id="rangeText">等待动作</span></div>
+            <div class="meter-track"><span id="rangeBar"></span></div>
+            <div class="meter-scale"><span>站立</span><span>下蹲</span></div>
+          </div>
+        </article>
+
+        <article class="insight-panel panel">
+          <div class="panel-head compact"><div><p class="eyebrow">MOVEMENT SIGNAL</p><h2>动作趋势</h2></div><span class="unit-label">角度 · °</span></div>
+          <div class="chart-wrap"><canvas id="angleChart" aria-label="关节角度趋势图"></canvas><div class="chart-labels"><span>过去 8 秒</span><span>现在</span></div></div>
+          <div class="signal-legend"><span><i class="legend-knee"></i>膝关节</span><span><i class="legend-elbow"></i>肘关节</span></div>
+        </article>
+      </aside>
+    </section>
+
+    <section class="research-row">
+      <article class="research-copy panel">
+        <div class="research-heading"><span class="research-icon" aria-hidden="true">↗</span><div><p class="eyebrow">MULTIMODAL MODEL</p><h2>视觉姿态 + 腕部 IMU</h2></div></div>
+        <p>训练阶段把同步姿态与腕表 IMU 输入教师模型，再将教师输出蒸馏给只看姿态的学生。下方实时输出来自学生模型；次数由膝、肘角度周期单独统计。留出指标基于 MM-Fit 姿态数据，尚未代表真实摄像头准确率。</p>
+        <div class="model-live"><span>摄像头模型输出</span><strong id="studentPrediction">等待姿态</strong><small id="studentConfidence">加载本地视觉学生模型</small></div>
+      </article>
+      <article class="score-card panel"><span class="score-label">IMU + 姿态教师准确率</span><strong id="teacherAccuracy">—<span>%</span></strong><small id="datasetSessions">训练和留出 session</small></article>
+      <article class="score-card panel"><span class="score-label">视觉学生 / 姿态对照</span><div class="scores"><span>蒸馏时序 CNN <b id="studentAccuracy">—</b></span><span>姿态时序 CNN <b id="poseBaselineAccuracy">—</b></span></div><small id="studentGain">蒸馏增益：—</small><small id="summaryBaseline">姿态摘要 MLP —</small><small id="datasetCounts">训练 / 测试片段：—</small><small id="sessionScores">分 session 留出：—</small></article>
+    </section>
+
+    <footer><span>FORM / AI FITNESS LAB</span><span>原型演示 · 小样本实验结果仅供验证</span></footer>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

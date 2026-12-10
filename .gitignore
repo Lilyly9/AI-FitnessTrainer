@@ -21,11 +21,12 @@ env/
 .ipynb_checkpoints/
 
 # Generated model and analysis output
-models/
+/models/
 results/
 *.log
 
 # Large external downloads; small metadata may remain versioned
 Exercise-Recognition-from-Wearable-Sensors/
 data/raw/mm-fit/
+data/raw/mmfit_subset/
 data/processed/recofit_processed.csv

@@ -63,6 +63,27 @@ python src/run_counter.py --input data/raw/gym_gesture/imu_dataset.csv --mode st
 
 使用 `--auto` 时需要先训练并提供模型。`ExerciseClassifier` 支持单窗口识别、分批处理连续片段和流式识别；流式识别只保留未处理的尾部窗口。传入的数据应使用与训练一致的通道顺序和归一化参数；`normalize_sensor_data` 仅提供 Min-Max 变换，不会自动还原各数据集的完整预处理步骤。若训练数据经过全局 Z-score，还需复用对应的 `norm_params.npz`，才能保持分布一致。
 
+## IMU 教师 → 摄像头视觉学生
+
+MM-Fit 的同步姿态和左腕加速度、陀螺仪用于训练多模态教师；教师用软标签辅助训练只接收人体姿态关键点的视觉学生。摄像头推理时不需要腕带。下面的例子使用多个训练 session，并将 w12、w13、w20 留作跨受试者评估：
+
+```bash
+python scripts/download_mmfit_subset.py --sessions w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w20
+python src/train_mmfit_distill.py --train-sessions w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w14 w15 w16 w17 w18 --test-sessions w12 w13 w20
+```
+
+`--sessions` 只提取姿态、左腕加速度/陀螺仪和标签，不下载视频。示例把 w12、w13、w20 按参与者留作测试，其他选定 session 用于训练。训练脚本比较 IMU+姿态教师、姿态时序 CNN 基线、蒸馏后的摄像头学生及姿态摘要 MLP 基线。当前 16 个训练 session 有 481 个动作片段；3 个留出 session 共 79 段。该次评估中，融合教师准确率 93.7%，蒸馏视觉学生 86.1%，同架构纯监督视觉模型 78.5%。测试受试者数量仍少，指标只说明这批 MM-Fit 姿态数据上的结果，不能当作真实摄像头准确率。完整训练、测试和逐 session 指标位于 `results/mmfit_fusion/distillation_metrics.json`；浏览器使用的轻量时序 CNN 位于 `demo/models/camera_student.json`，原始数据留在 Git 忽略的 `data/raw/mmfit_subset/`。
+
+## 摄像头展示原型
+
+在项目根目录启动本地网页服务：
+
+```bash
+python -m http.server 8765 --bind 127.0.0.1 --directory demo
+```
+
+浏览器打开 `http://localhost:8765/`，点击“启动摄像头”并允许相机访问。MediaPipe 网页运行时、Lite 姿态模型和蒸馏后的视觉学生均在本地浏览器推理。实时模型预测使用姿态序列；每次动作计数仍按膝、肘角度阈值完成周期判断，自动模式角度规则区分深蹲、弯举和俯卧撑，也可手动选择动作。演示页区分教师、学生和姿态基线的留出准确率，不把计数规则说成模型输出。
+
 ## 验证
 
 ```powershell

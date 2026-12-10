@@ -1,0 +1,501 @@
+{
+  "models": {
+    "pose_student_supervised": {
+      "accuracy": 0.7848101265822784,
+      "macro_f1": 0.7722814715384375,
+      "classification": {
+        "squats": {
+          "precision": 0.6923076923076923,
+          "recall": 1.0,
+          "f1-score": 0.8181818181818182,
+          "support": 9.0
+        },
+        "pushups": {
+          "precision": 0.8888888888888888,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.8888888888888888,
+          "support": 9.0
+        },
+        "dumbbell_shoulder_press": {
+          "precision": 0.6666666666666666,
+          "recall": 1.0,
+          "f1-score": 0.8,
+          "support": 6.0
+        },
+        "lunges": {
+          "precision": 0.75,
+          "recall": 0.3333333333333333,
+          "f1-score": 0.46153846153846156,
+          "support": 9.0
+        },
+        "dumbbell_rows": {
+          "precision": 1.0,
+          "recall": 0.2222222222222222,
+          "f1-score": 0.36363636363636365,
+          "support": 9.0
+        },
+        "situps": {
+          "precision": 1.0,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.9411764705882353,
+          "support": 9.0
+        },
+        "tricep_extensions": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "bicep_curls": {
+          "precision": 0.4166666666666667,
+          "recall": 0.7142857142857143,
+          "f1-score": 0.5263157894736842,
+          "support": 7.0
+        },
+        "lateral_shoulder_raises": {
+          "precision": 0.8571428571428571,
+          "recall": 1.0,
+          "f1-score": 0.9230769230769231,
+          "support": 6.0
+        },
+        "jumping_jacks": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "accuracy": 0.7848101265822784,
+        "macro avg": {
+          "precision": 0.8271672771672772,
+          "recall": 0.8047619047619048,
+          "f1-score": 0.7722814715384375,
+          "support": 79.0
+        },
+        "weighted avg": {
+          "precision": 0.8359530764594055,
+          "recall": 0.7848101265822784,
+          "f1-score": 0.7630818998769776,
+          "support": 79.0
+        }
+      }
+    },
+    "pose_student_distilled": {
+      "accuracy": 0.8607594936708861,
+      "macro_f1": 0.8619481136936381,
+      "classification": {
+        "squats": {
+          "precision": 0.6428571428571429,
+          "recall": 1.0,
+          "f1-score": 0.782608695652174,
+          "support": 9.0
+        },
+        "pushups": {
+          "precision": 1.0,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.9411764705882353,
+          "support": 9.0
+        },
+        "dumbbell_shoulder_press": {
+          "precision": 0.8333333333333334,
+          "recall": 0.8333333333333334,
+          "f1-score": 0.8333333333333334,
+          "support": 6.0
+        },
+        "lunges": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.8,
+          "support": 9.0
+        },
+        "dumbbell_rows": {
+          "precision": 1.0,
+          "recall": 0.5555555555555556,
+          "f1-score": 0.7142857142857143,
+          "support": 9.0
+        },
+        "situps": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "tricep_extensions": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "bicep_curls": {
+          "precision": 0.5555555555555556,
+          "recall": 0.7142857142857143,
+          "f1-score": 0.625,
+          "support": 7.0
+        },
+        "lateral_shoulder_raises": {
+          "precision": 0.8571428571428571,
+          "recall": 1.0,
+          "f1-score": 0.9230769230769231,
+          "support": 6.0
+        },
+        "jumping_jacks": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "accuracy": 0.8607594936708861,
+        "macro avg": {
+          "precision": 0.888888888888889,
+          "recall": 0.8658730158730158,
+          "f1-score": 0.8619481136936381,
+          "support": 79.0
+        },
+        "weighted avg": {
+          "precision": 0.8964235483222824,
+          "recall": 0.8607594936708861,
+          "f1-score": 0.8614696134581855,
+          "support": 79.0
+        }
+      }
+    },
+    "pose_summary_supervised": {
+      "accuracy": 0.810126582278481,
+      "macro_f1": 0.8181315279148096,
+      "classification": {
+        "squats": {
+          "precision": 0.47368421052631576,
+          "recall": 1.0,
+          "f1-score": 0.6428571428571429,
+          "support": 9.0
+        },
+        "pushups": {
+          "precision": 0.7,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.7368421052631579,
+          "support": 9.0
+        },
+        "dumbbell_shoulder_press": {
+          "precision": 1.0,
+          "recall": 0.5,
+          "f1-score": 0.6666666666666666,
+          "support": 6.0
+        },
+        "lunges": {
+          "precision": 1.0,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.9411764705882353,
+          "support": 9.0
+        },
+        "dumbbell_rows": {
+          "precision": 1.0,
+          "recall": 0.5555555555555556,
+          "f1-score": 0.7142857142857143,
+          "support": 9.0
+        },
+        "situps": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.8,
+          "support": 9.0
+        },
+        "tricep_extensions": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "bicep_curls": {
+          "precision": 1.0,
+          "recall": 0.7142857142857143,
+          "f1-score": 0.8333333333333334,
+          "support": 7.0
+        },
+        "lateral_shoulder_raises": {
+          "precision": 0.8571428571428571,
+          "recall": 1.0,
+          "f1-score": 0.9230769230769231,
+          "support": 6.0
+        },
+        "jumping_jacks": {
+          "precision": 0.8571428571428571,
+          "recall": 1.0,
+          "f1-score": 0.9230769230769231,
+          "support": 6.0
+        },
+        "accuracy": 0.810126582278481,
+        "macro avg": {
+          "precision": 0.8887969924812031,
+          "recall": 0.8103174603174603,
+          "f1-score": 0.8181315279148096,
+          "support": 79.0
+        },
+        "weighted avg": {
+          "precision": 0.8841629389930522,
+          "recall": 0.810126582278481,
+          "f1-score": 0.815527965913983,
+          "support": 79.0
+        }
+      }
+    },
+    "pose_summary_distilled": {
+      "accuracy": 0.810126582278481,
+      "macro_f1": 0.8044191919191919,
+      "classification": {
+        "squats": {
+          "precision": 0.7272727272727273,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.8,
+          "support": 9.0
+        },
+        "pushups": {
+          "precision": 0.7777777777777778,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.7777777777777778,
+          "support": 9.0
+        },
+        "dumbbell_shoulder_press": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "lunges": {
+          "precision": 1.0,
+          "recall": 0.7777777777777778,
+          "f1-score": 0.875,
+          "support": 9.0
+        },
+        "dumbbell_rows": {
+          "precision": 1.0,
+          "recall": 0.2222222222222222,
+          "f1-score": 0.36363636363636365,
+          "support": 9.0
+        },
+        "situps": {
+          "precision": 1.0,
+          "recall": 0.6666666666666666,
+          "f1-score": 0.8,
+          "support": 9.0
+        },
+        "tricep_extensions": {
+          "precision": 0.8181818181818182,
+          "recall": 1.0,
+          "f1-score": 0.9,
+          "support": 9.0
+        },
+        "bicep_curls": {
+          "precision": 0.6363636363636364,
+          "recall": 1.0,
+          "f1-score": 0.7777777777777778,
+          "support": 7.0
+        },
+        "lateral_shoulder_raises": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "jumping_jacks": {
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1-score": 0.75,
+          "support": 6.0
+        },
+        "accuracy": 0.810126582278481,
+        "macro avg": {
+          "precision": 0.855959595959596,
+          "recall": 0.8333333333333333,
+          "f1-score": 0.8044191919191919,
+          "support": 79.0
+        },
+        "weighted avg": {
+          "precision": 0.8602991944764097,
+          "recall": 0.810126582278481,
+          "f1-score": 0.7923059711034395,
+          "support": 79.0
+        }
+      }
+    },
+    "imu_pose_teacher": {
+      "accuracy": 0.9367088607594937,
+      "macro_f1": 0.9421012424108399,
+      "classification": {
+        "squats": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "pushups": {
+          "precision": 0.9,
+          "recall": 1.0,
+          "f1-score": 0.9473684210526315,
+          "support": 9.0
+        },
+        "dumbbell_shoulder_press": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "lunges": {
+          "precision": 0.6923076923076923,
+          "recall": 1.0,
+          "f1-score": 0.8181818181818182,
+          "support": 9.0
+        },
+        "dumbbell_rows": {
+          "precision": 1.0,
+          "recall": 0.5555555555555556,
+          "f1-score": 0.7142857142857143,
+          "support": 9.0
+        },
+        "situps": {
+          "precision": 1.0,
+          "recall": 0.8888888888888888,
+          "f1-score": 0.9411764705882353,
+          "support": 9.0
+        },
+        "tricep_extensions": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 9.0
+        },
+        "bicep_curls": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 7.0
+        },
+        "lateral_shoulder_raises": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "jumping_jacks": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1-score": 1.0,
+          "support": 6.0
+        },
+        "accuracy": 0.9367088607594937,
+        "macro avg": {
+          "precision": 0.9592307692307692,
+          "recall": 0.9444444444444444,
+          "f1-score": 0.9421012424108399,
+          "support": 79.0
+        },
+        "weighted avg": {
+          "precision": 0.9535540408958131,
+          "recall": 0.9367088607594937,
+          "f1-score": 0.9340393900882986,
+          "support": 79.0
+        }
+      }
+    }
+  },
+  "train_sessions": [
+    "w01",
+    "w02",
+    "w03",
+    "w04",
+    "w05",
+    "w06",
+    "w07",
+    "w08",
+    "w09",
+    "w10",
+    "w11",
+    "w14",
+    "w15",
+    "w16",
+    "w17",
+    "w18"
+  ],
+  "test_sessions": [
+    "w12",
+    "w13",
+    "w20"
+  ],
+  "train_bouts": 481,
+  "test_bouts": 79,
+  "per_test_session": {
+    "w12": {
+      "bouts": 22,
+      "models": {
+        "pose_student_supervised": {
+          "accuracy": 0.8181818181818182,
+          "macro_f1": 0.5599999999999999
+        },
+        "pose_student_distilled": {
+          "accuracy": 0.7727272727272727,
+          "macro_f1": 0.54
+        },
+        "pose_summary_supervised": {
+          "accuracy": 0.8181818181818182,
+          "macro_f1": 0.6466666666666667
+        },
+        "pose_summary_distilled": {
+          "accuracy": 0.8181818181818182,
+          "macro_f1": 0.6057142857142856
+        },
+        "imu_pose_teacher": {
+          "accuracy": 0.8636363636363636,
+          "macro_f1": 0.6666666666666666
+        }
+      }
+    },
+    "w13": {
+      "bouts": 30,
+      "models": {
+        "pose_student_supervised": {
+          "accuracy": 0.8333333333333334,
+          "macro_f1": 0.8057142857142857
+        },
+        "pose_student_distilled": {
+          "accuracy": 0.8,
+          "macro_f1": 0.7758730158730158
+        },
+        "pose_summary_supervised": {
+          "accuracy": 0.8666666666666667,
+          "macro_f1": 0.86
+        },
+        "pose_summary_distilled": {
+          "accuracy": 0.9,
+          "macro_f1": 0.8907142857142858
+        },
+        "imu_pose_teacher": {
+          "accuracy": 0.9666666666666667,
+          "macro_f1": 0.9657142857142856
+        }
+      }
+    },
+    "w20": {
+      "bouts": 27,
+      "models": {
+        "pose_student_supervised": {
+          "accuracy": 0.7037037037037037,
+          "macro_f1": 0.6157142857142857
+        },
+        "pose_student_distilled": {
+          "accuracy": 1.0,
+          "macro_f1": 0.9
+        },
+        "pose_summary_supervised": {
+          "accuracy": 0.7407407407407407,
+          "macro_f1": 0.6290476190476191
+        },
+        "pose_summary_distilled": {
+          "accuracy": 0.7037037037037037,
+          "macro_f1": 0.5564285714285714
+        },
+        "imu_pose_teacher": {
+          "accuracy": 0.9629629629629629,
+          "macro_f1": 0.8657142857142857
+        }
+      }
+    }
+  }
+}
